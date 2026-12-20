@@ -103,6 +103,7 @@ label{display:block;color:var(--mute);font-size:13px;margin:12px 0 5px;text-tran
 .swrow{display:flex;align-items:center;gap:12px;min-height:64px;border-bottom:1px dotted var(--gold)}.tgl{position:relative;flex:none;width:56px;height:32px;border-radius:16px;border:1.5px solid var(--gold);background:var(--bg);padding:0}.tgl i{position:absolute;top:2px;left:3px;width:25px;height:25px;border-radius:50%;background:var(--gold)}.tgl.on{background:var(--ink);border-color:var(--ink)}.tgl.on i{left:auto;right:3px}
 .simple .hs{display:none}
 .hide{display:none}
+#emmaRep{white-space:pre-wrap;font-size:13px;line-height:1.4;border:1.5px solid var(--gold);border-radius:10px;padding:10px;margin-top:10px;overflow-wrap:anywhere}
 </style></head><body>
 <div class="wrap" id="wrapEl"><div class="frame">
 <div id="main">
@@ -187,7 +188,7 @@ label{display:block;color:var(--mute);font-size:13px;margin:12px 0 5px;text-tran
 <div id="qaOpts" class="wrapc hs" style="margin-top:12px"><button class="chp" id="qPri">☆ Priority</button><button class="chp" id="qFoc">Focus today</button></div>
 <div class="flash" id="qaMsg"></div>
 <button class="btn" id="qaAdd" style="width:100%;min-height:52px;margin-top:14px;font-size:17px">Add</button></div></div>
-<div id="st" class="ovl hide"><div class="sheet"><div class="grab"></div><h2 style="margin:0 0 8px">Settings</h2><label style="margin-top:4px">Text size</label><div class="wrapc" id="stSize"></div><div id="stSw"></div><button class="chp" id="stRev" style="margin:12px 0 0">Open weekly review</button><div><button class="chp" id="stExp" style="margin:12px 0 0">Export notes</button></div><div class="nx" style="font-size:12px;color:var(--mute)">Saves your tasks, projects, car and home logs and weekly notes as one text file. It leaves out the PIN, the settings, and photos and files (only their names are kept).</div><label>PIN lock</label><div id="stPin"></div>
+<div id="st" class="ovl hide"><div class="sheet"><div class="grab"></div><h2 style="margin:0 0 8px">Settings</h2><label style="margin-top:4px">Text size</label><div class="wrapc" id="stSize"></div><div id="stSw"></div><button class="chp" id="stRev" style="margin:12px 0 0">Open weekly review</button><div><button class="chp" id="stEmma" style="margin:12px 0 0">Export to Emma</button></div><div class="nx" style="font-size:12px;color:var(--mute)">Writes everything (tasks, projects, car and home records, weekly notes) as .json files in a dated folder. Read only: nothing in the app is changed. The PIN and settings are not exported; photos and files are listed by name only.</div><div id="emmaRep" class="hide"></div><label>PIN lock</label><div id="stPin"></div>
 <div class="nx" style="font-size:12px;color:var(--mute)">A PIN hides the app on this phone. It does not encrypt your data, and a forgotten PIN can only be cleared by erasing the app’s data.</div>
 <button class="btn" id="stClose" style="width:100%;min-height:48px;margin-top:14px">Close</button></div></div>
 <div id="toast" class="toast hide"></div>
@@ -560,16 +561,134 @@ function drawUI(){
  $('stSw').innerHTML=sw('simple','Simple mode','Hide steps, priority and focus')+sw('focus','Show Focus on Today','Your chosen tasks at the top')+sw('up','Show Coming up on Today','Dates ahead, car and home');
  applyUI()}
 $('nav').onclick=e=>{const b=e.target.closest('[data-tab]');if(!b)return;const t=b.dataset.tab;view=t==='today'?'today':last[t];pick=false;render();window.scrollTo(0,0)};
-const stripA=o=>{const c=Object.assign({},o);if(Array.isArray(c.atts))c.atts=c.atts.map(f=>({name:f.name,type:f.type,size:f.size}));return c};
-async function exportNotes(){
- let text;
- try{text=JSON.stringify({app:'my-brain',format:1,exportedAt:new Date().toISOString(),today:today,tasks:tasks.map(stripA),projects:projects.map(stripA),car:{name:car.name,recs:car.recs.map(stripA)},home:{name:home.name,recs:home.recs.map(stripA)},weeklyReviewNotes:rev},null,2)}catch(e){toast('Could not make the file');return}
- const name='my-brain-notes-'+today+'.json';
- try{const f=new File([text],name,{type:'text/plain'});
-  if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({title:'My Brain notes',files:[f]});return}
- }catch(e){if(e&&e.name==='AbortError')return}
- try{const u=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);toast('File saved to Downloads')}catch(e){toast('Could not save the file')}}
-$('stExp').onclick=exportNotes;
+/*EMMA-START*/
+const EMMA={title:120,details:15000,items:200,bytes:1000000};
+const emmaHash=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(36)};
+const emmaStr=v=>v==null?'':String(v);
+const emmaDate=s=>{if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return null;const[y,m,d]=s.split('-').map(Number),t=new Date(y,m-1,d);return t.getFullYear()===y&&t.getMonth()===m-1&&t.getDate()===d?s:null};
+function emmaCut(s,max){if(s.length<=max)return s;let o='',n=0;for(const ch of s){if(n+ch.length>max)break;o+=ch;n+=ch.length}return o}
+function emmaTitle(prefix,text,fb,suf){
+ suf=suf||'';
+ const first=emmaStr(text).split(/\r?\n/).map(x=>x.trim()).find(Boolean)||fb||'';
+ const full=prefix+first.replace(/\s+/g,' ');
+ if((full+suf).length<=EMMA.title)return full+suf;
+ return emmaCut(full,EMMA.title-suf.length-1).trimEnd()+'\u2026'+suf}
+function emmaChunks(text,max){
+ if(text.length<=max)return[text];
+ const out=[];let rest=text;
+ while(rest.length>max){
+  let cut=rest.lastIndexOf('\n',max),nl=true;
+  if(cut<max*0.5){cut=max;nl=false}
+  const c=rest.charCodeAt(cut-1);if(c>=0xD800&&c<=0xDBFF)cut--;
+  out.push(rest.slice(0,cut));rest=rest.slice(cut);if(nl&&rest[0]==='\n')rest=rest.slice(1)}
+ out.push(rest);return out}
+function emmaBuild(S){
+ const items=[],used=new Set(),st={dup:0,badDates:0,split:0,atts:0,emptyRev:0};
+ const tasks=Array.isArray(S.tasks)?S.tasks:[],projects=Array.isArray(S.projects)?S.projects:[];
+ const car=S.car||{},home=S.home||{},rev=S.rev&&typeof S.rev==='object'?S.rev:{};
+ const attLine=o=>{const a=Array.isArray(o.atts)?o.atts:[];st.atts+=a.length;const n=a.map(f=>f&&f.name?emmaStr(f.name):'').filter(Boolean);return n.length?'Attachments (file names only): '+n.join(', '):''};
+ const add=(kind,raw,datedType,undatedType,prefix,text,fb,date0,details,tags)=>{
+  let date=null;
+  if(date0){date=emmaDate(date0);if(!date)st.badDates++}
+  const type=date?datedType:undatedType;
+  details=details||'(no details)';
+  let base='mybrain-'+kind+'-'+(emmaStr(raw).replace(/[^A-Za-z0-9_-]/g,'')||emmaHash(prefix+emmaStr(text)+details));
+  if(used.has(base)){st.dup++;base+='-'+emmaHash(prefix+emmaStr(text)+'|'+details+'|'+emmaStr(date0));const b0=base;let n=2;while(used.has(base))base=b0+'-'+(n++)}
+  used.add(base);
+  const parts=emmaChunks(details,EMMA.details);
+  if(parts.length>1)st.split++;
+  parts.forEach((d,i)=>{
+   let id=base;if(i){id=base+'-p'+(i+1);while(used.has(id))id+='x';used.add(id)}
+   items.push({id,type,title:emmaTitle(prefix,text,fb,parts.length>1?' ('+(i+1)+'/'+parts.length+')':''),date,details:d,tags:tags.slice()})})};
+ const steps=subs=>'Steps:\n'+subs.map(s=>(s&&s.d?'[x] ':'[ ] ')+emmaStr(s&&s.t)).join('\n');
+ for(const t of tasks){
+  const pj=projects.find(p=>p.id===t.proj),pn=pj?emmaStr(pj.name):'',subs=Array.isArray(t.subs)?t.subs:[];
+  const det=['Status: '+(t.done?'done':'open'),t.due?'Due: '+t.due:'',t.done&&t.doneAt?'Completed: '+t.doneAt:'',pn?'Project: '+pn:'',t.star?'Priority: yes':'',t.focus?'Focus date: '+t.focus:'',subs.length?'Steps: '+subs.filter(s=>s&&s.d).length+' of '+subs.length+' done':''].filter(Boolean).join('\n');
+  const tags=['my-brain','task'];if(t.star)tags.push('priority');if(t.done)tags.push('done');
+  if(t.done)add('task',t.id,'event','note','Done: ',t.title,'(untitled)',t.doneAt||t.due,det,tags);
+  else add('task',t.id,'task','task','',t.title,'(untitled)',t.due,det,tags);
+  const full=[emmaStr(t.desc).trim()?emmaStr(t.desc):'',subs.length?steps(subs):'',attLine(t)].filter(Boolean).join('\n\n');
+  if(full)add('taskdetails',t.id,'note','note','Task details: ',t.title,'(untitled)',null,full,['my-brain','task-details'])}
+ for(const p of projects){
+  const ts=tasks.filter(t=>t.proj===p.id),dn=ts.filter(t=>t.done).length,status=emmaStr(p.status)||'Active';
+  const det=['Status: '+status,p.due?'Target date: '+p.due:'',ts.length?'Tasks: '+dn+' of '+ts.length+' done':'',emmaStr(p.desc).trim()?'Description:\n'+p.desc:'',emmaStr(p.notes).trim()?'Notes & links:\n'+p.notes:'',ts.length?'Task list:\n'+ts.map(t=>(t.done?'[x] ':'[ ] ')+emmaStr(t.title)).join('\n'):'',attLine(p)].filter(Boolean).join('\n');
+  add('project',p.id,status==='Done'?'event':'task','note','Project: ',p.name,'(untitled)',p.due,det,['my-brain','project',status.toLowerCase().replace(/\s+/g,'-')])}
+ for(const r of Array.isArray(car.recs)?car.recs:[]){
+  const det=[car.name?'Car: '+emmaStr(car.name):'',r.date?'Date: '+r.date:'',emmaStr(r.work).trim()?'Work done:\n'+r.work:'',r.garage?'Garage: '+r.garage:'',r.cost!==''&&r.cost!=null?'Cost: '+r.cost:'',r.km?'Mileage: '+r.km+' km':'',r.nextDate?'Next service due: '+r.nextDate:'',r.nextKm?'Next service at: '+r.nextKm+' km':'',attLine(r)].filter(Boolean).join('\n');
+  add('car',r.id,'event','note','Car service: ',r.work,'Service',r.date,det,['my-brain','car'])}
+ for(const r of Array.isArray(home.recs)?home.recs:[]){
+  const det=[home.name?'Home: '+emmaStr(home.name):'',r.date?'Date: '+r.date:'',emmaStr(r.work).trim()?'Work done:\n'+r.work:'',r.who?'Done by: '+r.who:'',r.cost!==''&&r.cost!=null?'Cost: '+r.cost:'',r.nextWhat?'Next job: '+r.nextWhat:'',r.nextDate?'Next job due: '+r.nextDate:'',attLine(r)].filter(Boolean).join('\n');
+  add('home',r.id,'event','note','Home work: ',r.work,'Job',r.date,det,['my-brain','home'])}
+ for(const k of Object.keys(rev).sort()){
+  const txt=emmaStr(rev[k]);if(!txt.trim()){st.emptyRev++;continue}
+  let end='';if(emmaDate(k)){const[y,m,d]=k.split('-').map(Number);end=ymd(new Date(y,m-1,d+6))}
+  add('review',k,'event','note','Weekly review: ','week of '+k,'week',k,'Week: '+k+(end?' to '+end:'')+'\nNotes:\n'+txt,['my-brain','weekly-review'])}
+ return{items,st}}
+function emmaPack(items,base,at){
+ const enc=new TextEncoder(),mk=g=>JSON.stringify({app:'my-brain',exported_at:at,items:g},null,2),groups=[];
+ const fit=g=>{if(g.length>1&&enc.encode(mk(g)).length>EMMA.bytes){const h=g.length>>1;fit(g.slice(0,h));fit(g.slice(h))}else groups.push(g)};
+ for(let i=0;i<items.length;i+=EMMA.items)fit(items.slice(i,i+EMMA.items));
+ if(!groups.length)groups.push([]);
+ return groups.map((g,i)=>({name:groups.length>1?base+'-part'+(i+1)+'.json':base+'.json',text:mk(g),count:g.length}))}
+const emmaCrcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function emmaCrc(b){let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=emmaCrcT[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function emmaZip(folder,files,when){
+ const enc=new TextEncoder(),parts=[],cd=[],dt=when||new Date();let off=0;
+ const tm=(dt.getHours()<<11)|(dt.getMinutes()<<5)|(dt.getSeconds()>>1),dd=((dt.getFullYear()-1980)<<9)|((dt.getMonth()+1)<<5)|dt.getDate();
+ const u16=n=>[n&255,(n>>>8)&255],u32=n=>[n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255];
+ const ent=(name,data,dir)=>{const nb=enc.encode(name),crc=data.length?emmaCrc(data):0;
+  const lh=[0x50,0x4b,3,4,...u16(20),...u16(0x0800),...u16(0),...u16(tm),...u16(dd),...u32(crc),...u32(data.length),...u32(data.length),...u16(nb.length),...u16(0)];
+  parts.push(new Uint8Array(lh),nb,data);cd.push({nb,crc,size:data.length,off,dir});off+=lh.length+nb.length+data.length};
+ ent(folder+'/',new Uint8Array(0),true);
+ for(const f of files)ent(folder+'/'+f.name,enc.encode(f.text),false);
+ const start=off;let len=0;
+ for(const e of cd){const h=[0x50,0x4b,1,2,...u16(20),...u16(20),...u16(0x0800),...u16(0),...u16(tm),...u16(dd),...u32(e.crc),...u32(e.size),...u32(e.size),...u16(e.nb.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(e.dir?0x10:0),...u32(e.off)];parts.push(new Uint8Array(h),e.nb);len+=h.length+e.nb.length}
+ parts.push(new Uint8Array([0x50,0x4b,5,6,0,0,0,0,...u16(cd.length),...u16(cd.length),...u32(len),...u32(start),0,0]));
+ return new Blob(parts,{type:'application/zip'})}
+function emmaReport(items,st,files,where){
+ const pl=(n,w)=>n+' '+w+(n===1?'':'s'),c={event:0,task:0,note:0};items.forEach(i=>{c[i.type]++});
+ const L=['Exported '+pl(items.length,'item')+': '+pl(c.event,'event')+', '+pl(c.task,'task')+', '+pl(c.note,'note')+'.','Files ('+files.length+'): '+files.map(f=>f.name).join(', '),where];
+ const sk=[];
+ if(st.atts)sk.push(pl(st.atts,'attachment')+' (photos or files): contents not exported, names only');
+ if(st.emptyRev)sk.push(pl(st.emptyRev,'empty weekly note'));
+ sk.push('PIN and display settings: not content, never exported');
+ L.push('Skipped:\n- '+sk.join('\n- '));
+ const ad=[];
+ if(st.split)ad.push(pl(st.split,'long text')+' split into several items (limit 15000 characters)');
+ if(st.dup)ad.push(pl(st.dup,'duplicate id')+' made unique');
+ if(st.badDates)ad.push(pl(st.badDates,'invalid date')+' exported as null (the original text is in details)');
+ if(ad.length)L.push('Adjusted:\n- '+ad.join('\n- '));
+ return L.join('\n')}
+let emmaBusy=false;
+async function emmaSave(blob,name){
+ const f=new File([blob],name,{type:'application/zip'});
+ const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ if(ios&&navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}
+ const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),10000)}
+async function exportEmma(){
+ if(emmaBusy)return;emmaBusy=true;
+ const rep=$('emmaRep'),btn=$('stEmma'),show=t=>{rep.textContent=t;rep.classList.remove('hide')};
+ btn.disabled=true;
+ try{
+  const now=new Date(),day=ymd(now),folder='my-brain-export-'+day;
+  const{items,st}=emmaBuild({tasks,projects,car,home,rev}),files=emmaPack(items,folder,now.toISOString());
+  let where='';
+  if(window.showDirectoryPicker){
+   try{
+    const root=await window.showDirectoryPicker({mode:'readwrite'}),dir=await root.getDirectoryHandle(folder,{create:true});
+    for(const f of files){const h=await dir.getFileHandle(f.name,{create:true}),w=await h.createWritable();await w.write(f.text);await w.close()}
+    where='Saved in the folder '+root.name+'/'+folder+'.'
+   }catch(e){if(e&&e.name==='AbortError'){show('Cancelled. Nothing was written.');return}}}
+  if(!where){
+   await emmaSave(emmaZip(folder,files,now),folder+'.zip');
+   where='Saved as '+folder+'.zip (in your Downloads, or through the share sheet on iPhone). Open it to get the folder '+folder+' with the .json files inside.'}
+  show(emmaReport(items,st,files,where));toast('Export to Emma done')
+ }catch(e){
+  if(e&&e.name==='AbortError')show('Cancelled. Nothing was written.');
+  else show('Export failed: '+(e&&e.message||e)+'. Nothing in the app was changed.')
+ }finally{emmaBusy=false;btn.disabled=false}}
+$('stEmma').onclick=exportEmma;
+/*EMMA-END*/
 let swipedAt=0,swp=null;
 document.addEventListener('pointerdown',e=>{const r=e.target.closest('.swr');if(!r||e.target.closest('button'))return;swp={r,t:r.querySelector('.task'),x:e.clientX,y:e.clientY,dx:0,on:false}});
 document.addEventListener('pointermove',e=>{if(!swp)return;const dx=e.clientX-swp.x,dy=e.clientY-swp.y;
