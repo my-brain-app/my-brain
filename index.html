@@ -605,7 +605,7 @@ function emmaBuild(S){
   const pj=projects.find(p=>p.id===t.proj),pn=pj?emmaStr(pj.name):'',subs=Array.isArray(t.subs)?t.subs:[];
   const det=['Status: '+(t.done?'done':'open'),t.due?'Due: '+t.due:'',t.done&&t.doneAt?'Completed: '+t.doneAt:'',pn?'Project: '+pn:'',t.star?'Priority: yes':'',t.focus?'Focus date: '+t.focus:'',subs.length?'Steps: '+subs.filter(s=>s&&s.d).length+' of '+subs.length+' done':''].filter(Boolean).join('\n');
   const tags=['my-brain','task'];if(t.star)tags.push('priority');if(t.done)tags.push('done');
-  if(t.done)add('task',t.id,'event','note','Done: ',t.title,'(untitled)',t.doneAt||t.due,det,tags);
+  if(t.done)add('task',t.id&&t.doneAt>'2026-12-20'?t.id+'-done':t.id,'event','note','Done: ',t.title,'(untitled)',t.doneAt||t.due,det,tags);
   else add('task',t.id,'task','task','',t.title,'(untitled)',t.due,det,tags);
   const full=[emmaStr(t.desc).trim()?emmaStr(t.desc):'',subs.length?steps(subs):'',attLine(t)].filter(Boolean).join('\n\n');
   if(full)add('taskdetails',t.id,'note','note','Task details: ',t.title,'(untitled)',null,full,['my-brain','task-details'])}
